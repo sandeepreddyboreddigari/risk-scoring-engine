@@ -17,12 +17,17 @@ ml_model = None
 
 
 def ensure_ready() -> None:
-    """Initialize SQLite and load (or train) the ML model if not already loaded."""
+    """Initialize SQLite and load (or re-train) the ML model if needed."""
     global ml_model
     init_db()
     if ml_model is None:
-        if not Path(MODEL_PATH).exists():
-            train()
+        if Path(MODEL_PATH).exists():
+            try:
+                ml_model = joblib.load(MODEL_PATH)
+                return
+            except Exception:
+                pass
+        train()
         ml_model = joblib.load(MODEL_PATH)
 
 

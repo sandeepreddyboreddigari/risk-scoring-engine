@@ -9,7 +9,7 @@ import streamlit as st
 from app import TransactionRequest, ensure_ready, evaluate_single_transaction
 from database import get_recent_transactions, get_summary_stats
 
-API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
+API_URL = os.getenv("API_URL", "").strip()
 
 SAMPLE_BATCH_CSV = """user_id,amount,hour_of_day,is_new_device,is_international,txns_last_hour,account_age_days
 user_201,1200,14,false,false,1,500
@@ -21,34 +21,40 @@ user_205,68000,1,false,true,4,25
 
 
 def score_via_api_or_local(payload: dict) -> dict:
-    """Call FastAPI if running; otherwise score directly in-process."""
-    try:
-        res = requests.post(f"{API_URL}/score", json=payload, timeout=2)
-        res.raise_for_status()
-        return res.json()
-    except requests.RequestException:
-        return evaluate_single_transaction(TransactionRequest(**payload)).model_dump()
+    """Call FastAPI if API_URL is configured; otherwise score directly in-process."""
+    if API_URL:
+        try:
+            res = requests.post(f"{API_URL}/score", json=payload, timeout=2)
+            res.raise_for_status()
+            return res.json()
+        except requests.RequestException:
+            pass
+    return evaluate_single_transaction(TransactionRequest(**payload)).model_dump()
 
 
 def score_batch_via_api_or_local(records: list[dict]) -> list[dict]:
-    """Call FastAPI batch endpoint if running; otherwise score in-process."""
-    try:
-        res = requests.post(f"{API_URL}/score/batch", json=records, timeout=10)
-        res.raise_for_status()
-        return res.json()["results"]
-    except requests.RequestException:
-        return [evaluate_single_transaction(TransactionRequest(**r)).model_dump() for r in records]
+    """Call FastAPI batch endpoint if API_URL is configured; otherwise score in-process."""
+    if API_URL:
+        try:
+            res = requests.post(f"{API_URL}/score/batch", json=records, timeout=10)
+            res.raise_for_status()
+            return res.json()["results"]
+        except requests.RequestException:
+            pass
+    return [evaluate_single_transaction(TransactionRequest(**r)).model_dump() for r in records]
 
 
 def fetch_stats_and_history() -> tuple[dict, list[dict]]:
-    """Fetch stats and history from FastAPI if running; otherwise read SQLite directly."""
-    try:
-        stats = requests.get(f"{API_URL}/stats", timeout=2).json()
-        history = requests.get(f"{API_URL}/history?limit=50", timeout=2).json().get("transactions", [])
-        return stats, history
-    except requests.RequestException:
-        ensure_ready()
-        return get_summary_stats(), get_recent_transactions(limit=50)
+    """Fetch stats and history from FastAPI if API_URL is configured; otherwise read SQLite directly."""
+    if API_URL:
+        try:
+            stats = requests.get(f"{API_URL}/stats", timeout=2).json()
+            history = requests.get(f"{API_URL}/history?limit=50", timeout=2).json().get("transactions", [])
+            return stats, history
+        except requests.RequestException:
+            pass
+    ensure_ready()
+    return get_summary_stats(), get_recent_transactions(limit=50)
 
 
 st.set_page_config(page_title="Risk Scoring Engine", layout="wide")
