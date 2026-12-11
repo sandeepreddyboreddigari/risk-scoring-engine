@@ -16,13 +16,19 @@ from train_model import FEATURE_COLUMNS, MODEL_PATH, train
 ml_model = None
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
+def ensure_ready() -> None:
+    """Initialize SQLite and load (or train) the ML model if not already loaded."""
     global ml_model
     init_db()
-    if not Path(MODEL_PATH).exists():
-        train()
-    ml_model = joblib.load(MODEL_PATH)
+    if ml_model is None:
+        if not Path(MODEL_PATH).exists():
+            train()
+        ml_model = joblib.load(MODEL_PATH)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    ensure_ready()
     yield
 
 
@@ -62,11 +68,7 @@ def health_check():
 
 def evaluate_single_transaction(payload: TransactionRequest) -> ScoringResponse:
     """Score one transaction using rules + ML, log to SQLite, and return the result."""
-    if ml_model is None:
-        raise HTTPException(
-            status_code=503,
-            detail="ML model not loaded. Run 'python train_model.py' first.",
-        )
+    ensure_ready()
 
     start_time = time.perf_counter()
 
